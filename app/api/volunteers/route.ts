@@ -1,58 +1,33 @@
 import { NextResponse } from 'next/server';
+import { readDatabase, updateDatabase } from '@/lib/server-db';
 
-// Server-side in-memory cache fallback for API endpoints
-let serverVolunteers = [
-  {
-    id: 'vol-101',
-    fullName: 'Ananya Sharma',
-    email: 'ananya.s@example.com',
-    phone: '+91 98765 43210',
-    age: '22',
-    city: 'Bengaluru (Koramangala)',
-    occupation: 'Engineering Student, RVCE',
-    interests: ['Teaching', 'Social Media', 'Content Creation'],
-    availability: 'Weekends (Saturday & Sunday mornings)',
-    skills: 'English storytelling, basic math tutoring, graphic design',
-    experience: 'Previous volunteer mentor at local community literacy camp.',
-    motivation: 'I believe every child deserves breakfast before being asked to learn algebra.',
-    resumeFileName: 'Ananya_Sharma_Profile.pdf',
-    consent: true,
-    status: 'New',
-    createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()
-  }
-];
-
+export const runtime = 'nodejs';
 export async function GET() {
-  return NextResponse.json({ success: true, data: serverVolunteers });
+  const db = await readDatabase();
+  return NextResponse.json({ success: true, data: db.volunteers });
 }
-
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const newVol = {
-      ...body,
-      id: `vol-${Date.now().toString().slice(-6)}`,
-      status: 'New',
-      createdAt: new Date().toISOString()
-    };
-    serverVolunteers = [newVol, ...serverVolunteers];
-    return NextResponse.json({ success: true, data: newVol }, { status: 201 });
-  } catch (error) {
-    return NextResponse.json({ success: false, error: 'Invalid payload' }, { status: 400 });
-  }
+    if (!body.fullName?.trim() || !/^\S+@\S+\.\S+$/.test(body.email || '') || !body.phone || !body.consent) {
+      return NextResponse.json({ success: false, error: 'Please provide valid volunteer details and consent.' }, { status: 400 });
+    }
+    const item = await updateDatabase(db => {
+      const value = { ...body, id: `vol-${Date.now()}`, status: 'New', createdAt: new Date().toISOString() };
+      db.volunteers.unshift(value); return value;
+    });
+    return NextResponse.json({ success: true, data: item }, { status: 201 });
+  } catch { return NextResponse.json({ success: false, error: 'Could not save volunteer application.' }, { status: 400 }); }
 }
-
 export async function PATCH(request: Request) {
   try {
-    const body = await request.json();
-    const { id, status, notes } = body;
-    const index = serverVolunteers.findIndex(v => v.id === id);
-    if (index === -1) {
-      return NextResponse.json({ success: false, error: 'Volunteer not found' }, { status: 404 });
-    }
-    serverVolunteers[index].status = status;
-    return NextResponse.json({ success: true, data: serverVolunteers[index] });
-  } catch (error) {
-    return NextResponse.json({ success: false, error: 'Update failed' }, { status: 400 });
-  }
+    const { id, status, notes } = await request.json();
+    const item = await updateDatabase(db => {
+      const found = db.volunteers.find(v => v.id === id);
+      if (found) { if (status) found.status = status; if (notes !== undefined) found.notes = notes; }
+      return found;
+    });
+    if (!item) return NextResponse.json({ success: false, error: 'Volunteer not found.' }, { status: 404 });
+    return NextResponse.json({ success: true, data: item });
+  } catch { return NextResponse.json({ success: false, error: 'Could not update volunteer.' }, { status: 400 }); }
 }
