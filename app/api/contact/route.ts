@@ -1,34 +1,21 @@
 import { NextResponse } from 'next/server';
-
-let serverContacts = [
-  {
-    id: 'msg-1',
-    name: 'Deepak Rao',
-    email: 'deepak.rao@example.com',
-    phone: '+91 94480 12345',
-    subject: 'CSR Partnership & Meal Sponsorship',
-    message: 'Our company would like to sponsor monthly meal drives.',
-    isRead: false,
-    createdAt: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString()
-  }
-];
-
-export async function GET() {
-  return NextResponse.json({ success: true, data: serverContacts });
-}
-
+import { readDatabase, updateDatabase } from '@/lib/server-db';
+export const runtime = 'nodejs';
+export async function GET() { const db = await readDatabase(); return NextResponse.json({ success: true, data: db.contacts }); }
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const newMsg = {
-      ...body,
-      id: `msg-${Date.now().toString().slice(-6)}`,
-      isRead: false,
-      createdAt: new Date().toISOString()
-    };
-    serverContacts = [newMsg, ...serverContacts];
-    return NextResponse.json({ success: true, data: newMsg }, { status: 201 });
-  } catch (error) {
-    return NextResponse.json({ success: false, error: 'Failed to submit contact message' }, { status: 400 });
-  }
+    if (!body.name?.trim() || !/^\S+@\S+\.\S+$/.test(body.email || '') || !body.subject?.trim() || !body.message?.trim())
+      return NextResponse.json({ success: false, error: 'Please complete all required fields.' }, { status: 400 });
+    const item = await updateDatabase(db => { const value = { ...body, id: `msg-${Date.now()}`, isRead: false, createdAt: new Date().toISOString() }; db.contacts.unshift(value); return value; });
+    return NextResponse.json({ success: true, data: item }, { status: 201 });
+  } catch { return NextResponse.json({ success: false, error: 'Could not save contact message.' }, { status: 400 }); }
+}
+export async function PATCH(request: Request) {
+  try {
+    const { id, isRead } = await request.json();
+    const item = await updateDatabase(db => { const found = db.contacts.find(x => x.id === id); if (found) found.isRead = typeof isRead === 'boolean' ? isRead : !found.isRead; return found; });
+    if (!item) return NextResponse.json({ success: false, error: 'Message not found.' }, { status: 404 });
+    return NextResponse.json({ success: true, data: item });
+  } catch { return NextResponse.json({ success: false, error: 'Could not update message.' }, { status: 400 }); }
 }
